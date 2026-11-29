@@ -1,0 +1,29 @@
+name: Build RetroArch PS2 CPS2
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-cps2-ps2:
+    runs-on: ubuntu-latest
+    container:
+      image: ps2dev/ps2dev:latest
+    steps:
+      - name: Cloner mon depot RetroArch
+        uses: actions/checkout@v4
+
+      - name: Compiler le coeur FBAlpha 2012 CPS2
+        run: |
+          git clone --depth 1 https://github.com/libretro/fbalpha2012_cps2.git /tmp/cps2
+          make -C /tmp/cps2 -f Makefile.libretro platform=ps2
+          cp /tmp/cps2/fbalpha2012_cps2_libretro_ps2.a libretro_ps2.a
+
+      - name: Compiler RetroArch PS2 (.elf)
+        run: |
+          make -f Makefile.ps2
+
+      - name: Recuperer le fichier ELF
+        uses: actions/upload-artifact@v4
+        with:
+          name: CPS2-RetroArch-PS2
+          path: "*.elf"
