@@ -23,10 +23,11 @@ jobs:
 
       - name: Compiler le coeur et RetroArch PS2 (.elf)
         run: |
-          MAKEFILE=$(find cps2_core -name "Makefile.libretro" | head -n 1)
+          MAKEFILE=$(find cps2_core -maxdepth 4 -name "Makefile*" | head -n 1)
+          echo "Makefile trouve : $MAKEFILE"
           COREDIR=$(dirname "$MAKEFILE")
-          make -C "$COREDIR" -f Makefile.libretro platform=ps2
-          cp "$COREDIR"/fbalpha2012_cps2_libretro_ps2.a libretro_ps2.a
+          make -C "$COREDIR" -f $(basename "$MAKEFILE") platform=ps2
+          cp "$COREDIR"/*.a libretro_ps2.a
           make -f Makefile.ps2
 
       - name: Recuperer le fichier ELF
