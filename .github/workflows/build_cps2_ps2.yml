@@ -9,6 +9,9 @@ jobs:
     container:
       image: ps2dev/ps2dev:latest
     steps:
+      - name: Installer make
+        run: apk add --no-cache make
+
       - name: Cloner mon depot RetroArch
         uses: actions/checkout@v4
 
