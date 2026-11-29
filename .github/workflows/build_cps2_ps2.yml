@@ -28,8 +28,8 @@ jobs:
             CC="mips64r5900el-ps2-elf-gcc" \
             CXX="mips64r5900el-ps2-elf-g++" \
             AR="mips64r5900el-ps2-elf-ar" \
-            CFLAGS="-O2 -G0 -D_EE -DLSB_FIRST -D__LIBRETRO__" \
-            CXXFLAGS="-O2 -G0 -D_EE -DLSB_FIRST -D__LIBRETRO__ -fno-exceptions -fno-rtti" \
+            CFLAGS="-O2 -G0 -D_EE -DLSB_FIRST -D__LIBRETRO__ -fpermissive -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration" \
+            CXXFLAGS="-O2 -G0 -D_EE -DLSB_FIRST -D__LIBRETRO__ -fno-exceptions -fno-rtti -fpermissive" \
             STATIC_LINKING=1
           cp cps2_core/*.a libretro_ps2.a
           make -f Makefile.ps2
