@@ -19,12 +19,16 @@ jobs:
         run: |
           curl -sL https://raw.githubusercontent.com/libretro/RetroArch/master/frontend/drivers/platform_ps2.c -o frontend/drivers/platform_ps2.c
           python3 -c '
+          import re
           p = "frontend/drivers/platform_ps2.c"
           txt = open(p).read()
-          target = "if (*argc > 1 && !string_is_empty(argv[1]))"
-          patch = """if (*argc <= 1 || string_is_empty(argv[1]))
+          m = re.search(r"frontend_ps2_get_env\s*\([^)]*\)\s*\{", txt)
+          assert m, "Fonction frontend_ps2_get_env non trouvee"
+          patch = """
+             static char auto_rom[256] = "cdrom0:\\\\CPS2\\\\ROMS\\\\csclub.zip;1";
+             static char *auto_argv[2];
+             if (*argc <= 1 || !argv[1] || !argv[1][0])
              {
-                static char auto_rom[256] = "cdrom0:\\\\CPS2\\\\ROMS\\\\csclub.zip;1";
                 FILE *fp = fopen("cdrom0:\\\\CPS2\\\\ROM.TXT;1", "r");
                 if (fp)
                 {
@@ -32,12 +36,14 @@ jobs:
                       auto_rom[strcspn(auto_rom, "\\r\\n")] = 0;
                    fclose(fp);
                 }
-                params->content_path = auto_rom;
-                params->touched      = true;
+                auto_argv[0] = (*argc > 0 && argv[0]) ? argv[0] : "cdrom0:\\\\BOOT.01;1";
+                auto_argv[1] = auto_rom;
+                argv = auto_argv;
+                *argc = 2;
              }
-             else """ + target
-          assert target in txt, "Cible non trouvee"
-          open(p, "w").write(txt.replace(target, patch, 1))
+          """
+          pos = m.end()
+          open(p, "w").write(txt[:pos] + patch + txt[pos:])
           '
 
       - name: Telecharger le coeur FBAlpha 2012 CPS2
