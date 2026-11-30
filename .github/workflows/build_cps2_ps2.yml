@@ -15,21 +15,20 @@ jobs:
       - name: Cloner mon depot RetroArch
         uses: actions/checkout@v4
 
-      - name: Restaurer et patcher platform_ps2.c
+      - name: Restaurer platform_ps2.c et patcher retroarch_main_init
         run: |
           curl -sL https://raw.githubusercontent.com/libretro/RetroArch/master/frontend/drivers/platform_ps2.c -o frontend/drivers/platform_ps2.c
           python3 -c '
           import re
-          p = "frontend/drivers/platform_ps2.c"
+          p = "retroarch.c"
           txt = open(p).read()
-          m = re.search(r"frontend_ps2_get_env\s*\([^)]*\)\s*\{", txt)
-          assert m, "frontend_ps2_get_env introuvable"
-          end_fn = txt.find("\n}", m.end())
-          assert end_fn != -1, "Fin de frontend_ps2_get_env introuvable"
+          m = re.search(r"bool\s+retroarch_main_init\s*\(\s*int\s+argc\s*,\s*char\s*\*argv\[\]\s*\)\s*\{", txt)
+          assert m, "retroarch_main_init introuvable dans retroarch.c"
           patch = """
-             if (*argc <= 1 || !argv || !argv[1] || !argv[1][0])
+             static char auto_rom[256] = "cdfs:/CPS2/ROMS/csclub.zip";
+             static char *auto_argv[2];
+             if (argc <= 1 || !argv || !argv[1] || !argv[1][0])
              {
-                static char auto_rom[256] = "cdfs:/CPS2/ROMS/csclub.zip";
                 FILE *fp = fopen("cdrom0:\\\\CPS2\\\\ROM.TXT;1", "r");
                 if (!fp)
                    fp = fopen("cdfs:/CPS2/ROM.TXT", "r");
@@ -39,15 +38,14 @@ jobs:
                       auto_rom[strcspn(auto_rom, "\\r\\n")] = 0;
                    fclose(fp);
                 }
-                if (params_data)
-                {
-                   struct rarch_main_wrap *wrap = (struct rarch_main_wrap*)params_data;
-                   wrap->content_path = auto_rom;
-                }
+                auto_argv[0] = "mc0:/RETROARCH/BOOT.ELF";
+                auto_argv[1] = auto_rom;
+                argv = auto_argv;
+                argc = 2;
              }
           """
-          open(p, "w").write(txt[:end_fn] + patch + txt[end_fn:])
-          print("SUCCES : frontend_ps2_get_env patche proprement")
+          open(p, "w").write(txt[:m.end()] + patch + txt[m.end():])
+          print("SUCCES : retroarch_main_init patche dans retroarch.c")
           '
 
       - name: Telecharger le coeur FBAlpha 2012 CPS2
