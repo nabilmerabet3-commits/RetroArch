@@ -15,7 +15,7 @@ jobs:
       - name: Cloner mon depot RetroArch
         uses: actions/checkout@v4
 
-      - name: Restaurer platform_ps2.c et patcher retroarch_main_init
+      - name: Restaurer platform_ps2.c et patcher le lancement direct
         run: |
           curl -sL https://raw.githubusercontent.com/libretro/RetroArch/master/frontend/drivers/platform_ps2.c -o frontend/drivers/platform_ps2.c
           python3 -c '
@@ -23,10 +23,10 @@ jobs:
           p = "retroarch.c"
           txt = open(p).read()
           m = re.search(r"bool\s+retroarch_main_init\s*\(\s*int\s+argc\s*,\s*char\s*\*argv\[\]\s*\)\s*\{", txt)
-          assert m, "retroarch_main_init introuvable dans retroarch.c"
+          assert m, "retroarch_main_init introuvable"
           patch = """
              static char auto_rom[256] = "cdfs:/CPS2/ROMS/csclub.zip";
-             static char *auto_argv[2];
+             static char *auto_argv[4];
              if (argc <= 1 || !argv || !argv[1] || !argv[1][0])
              {
                 FILE *fp = fopen("cdrom0:\\\\CPS2\\\\ROM.TXT;1", "r");
@@ -39,13 +39,15 @@ jobs:
                    fclose(fp);
                 }
                 auto_argv[0] = "mc0:/RETROARCH/BOOT.ELF";
-                auto_argv[1] = auto_rom;
+                auto_argv[1] = "-L";
+                auto_argv[2] = "libretro_ps2.a";
+                auto_argv[3] = auto_rom;
                 argv = auto_argv;
-                argc = 2;
+                argc = 4;
              }
           """
           open(p, "w").write(txt[:m.end()] + patch + txt[m.end():])
-          print("SUCCES : retroarch_main_init patche dans retroarch.c")
+          print("SUCCES : retroarch_main_init patche avec -L")
           '
 
       - name: Telecharger le coeur FBAlpha 2012 CPS2
