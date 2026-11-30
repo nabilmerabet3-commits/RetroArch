@@ -15,18 +15,21 @@ jobs:
       - name: Cloner mon depot RetroArch
         uses: actions/checkout@v4
 
-      - name: Restaurer et patcher platform_ps2.c (2026)
+      - name: Restaurer platform_ps2.c et patcher main dans frontend.c
         run: |
           curl -sL https://raw.githubusercontent.com/libretro/RetroArch/master/frontend/drivers/platform_ps2.c -o frontend/drivers/platform_ps2.c
           python3 -c '
           import re
-          p = "frontend/drivers/platform_ps2.c"
+          p = "frontend/frontend.c"
           txt = open(p).read()
-          m = re.search(r"struct rarch_main_wrap \*params\s*=\s*\(struct rarch_main_wrap\*\)params_data;", txt)
-          assert m, "Ligne params non trouvee"
-          patch = """struct rarch_main_wrap *params = (struct rarch_main_wrap*)params_data;
+          m = re.search(r"int\s+rarch_main\s*\(\s*int\s+argc\s*,\s*char\s*\*\*argv\s*\)\s*\{", txt)
+          if not m:
+              m = re.search(r"int\s+main\s*\(\s*int\s+argc\s*,\s*char\s*\*\*argv\s*\)\s*\{", txt)
+          assert m, "Fonction main non trouvee dans frontend.c"
+          patch = """
              static char auto_rom[256] = "cdrom0:\\\\CPS2\\\\ROMS\\\\csclub.zip;1";
-             if (*argc <= 1 || !argv[1] || !argv[1][0])
+             static char *auto_argv[2];
+             if (argc <= 1 || !argv[1] || !argv[1][0])
              {
                 FILE *fp = fopen("cdrom0:\\\\CPS2\\\\ROM.TXT;1", "r");
                 if (fp)
@@ -35,11 +38,14 @@ jobs:
                       auto_rom[strcspn(auto_rom, "\\r\\n")] = 0;
                    fclose(fp);
                 }
-                params->content_path = auto_rom;
-                params->touched      = true;
+                auto_argv[0] = (argc > 0 && argv && argv[0]) ? argv[0] : "cdrom0:\\\\BOOT.01;1";
+                auto_argv[1] = auto_rom;
+                argv = auto_argv;
+                argc = 2;
              }
           """
-          open(p, "w").write(txt[:m.start()] + patch + txt[m.end():])
+          pos = m.end()
+          open(p, "w").write(txt[:pos] + patch + txt[pos:])
           '
 
       - name: Telecharger le coeur FBAlpha 2012 CPS2
