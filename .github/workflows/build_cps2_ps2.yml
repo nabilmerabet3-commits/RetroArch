@@ -21,8 +21,11 @@ jobs:
           python3 -c '
           p = "frontend/drivers/platform_ps2.c"
           txt = open(p).read()
-          target = "if (string_is_empty(root_path))"
-          patch = """if (*argc <= 1 || !argv || !argv[1] || !argv[1][0])
+          target = "g_defaults.dirs[DEFAULT_DIR_CORE]"
+          idx = txt.find(target)
+          assert idx != -1, "DEFAULT_DIR_CORE introuvable"
+          line_start = txt.rfind("\n", 0, idx) + 1
+          patch = """   if (*argc <= 1 || !argv || !argv[1] || !argv[1][0])
              {
                 static char auto_rom[256] = "cdfs:/CPS2/ROMS/csclub.zip";
                 FILE *fp = fopen("cdrom0:\\\\CPS2\\\\ROM.TXT;1", "r");
@@ -41,12 +44,9 @@ jobs:
                    wrap->touched      = true;
                 }
              }
-             if (string_is_empty(root_path))
-                root_path = strdup("mc0:/RETROARCH/");
-             if (false)"""
-          assert target in txt, "Cible root_path introuvable"
-          open(p, "w").write(txt.replace(target, patch, 1))
-          print("SUCCES : platform_ps2.c patche")
+          """
+          open(p, "w").write(txt[:line_start] + patch + txt[line_start:])
+          print("SUCCES : platform_ps2.c patche juste avant DEFAULT_DIR_CORE")
           '
 
       - name: Telecharger le coeur FBAlpha 2012 CPS2
