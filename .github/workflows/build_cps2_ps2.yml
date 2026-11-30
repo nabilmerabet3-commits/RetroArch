@@ -15,24 +15,16 @@ jobs:
       - name: Cloner mon depot RetroArch
         uses: actions/checkout@v4
 
-      - name: Patcher rarch_main et les chemins PS2
+      - name: Restaurer et patcher platform_ps2.c
         run: |
           curl -sL https://raw.githubusercontent.com/libretro/RetroArch/master/frontend/drivers/platform_ps2.c -o frontend/drivers/platform_ps2.c
           python3 -c '
-          import glob, re
-          patched = False
-          for p in ["retroarch.c"] + glob.glob("frontend/*.c") + glob.glob("frontend/drivers/*.c"):
-              try:
-                  txt = open(p).read()
-              except Exception:
-                  continue
-              m = re.search(r"\bint\s+rarch_main\s*\(\s*int\s+argc\s*,\s*char\s*(?:\*\*argv|\*argv\[\])\s*\)\s*\{", txt)
-              if m:
-                  patch = """
-             static char auto_rom[256] = "cdfs:/CPS2/ROMS/csclub.zip";
-             static char *auto_argv[2];
-             if (argc <= 1 || !argv || !argv[1] || !argv[1][0])
+          p = "frontend/drivers/platform_ps2.c"
+          txt = open(p).read()
+          target = "if (string_is_empty(root_path))"
+          patch = """if (*argc <= 1 || !argv || !argv[1] || !argv[1][0])
              {
+                static char auto_rom[256] = "cdfs:/CPS2/ROMS/csclub.zip";
                 FILE *fp = fopen("cdrom0:\\\\CPS2\\\\ROM.TXT;1", "r");
                 if (!fp)
                    fp = fopen("cdfs:/CPS2/ROM.TXT", "r");
@@ -42,17 +34,19 @@ jobs:
                       auto_rom[strcspn(auto_rom, "\\r\\n")] = 0;
                    fclose(fp);
                 }
-                auto_argv[0] = "mc0:/RETROARCH/BOOT.ELF";
-                auto_argv[1] = auto_rom;
-                argv = auto_argv;
-                argc = 2;
+                if (params_data)
+                {
+                   struct rarch_main_wrap *wrap = (struct rarch_main_wrap*)params_data;
+                   wrap->content_path = auto_rom;
+                   wrap->touched      = true;
+                }
              }
-          """
-                  open(p, "w").write(txt[:m.end()] + patch + txt[m.end():])
-                  print("SUCCES : rarch_main patche dans", p)
-                  patched = True
-                  break
-          assert patched, "rarch_main introuvable"
+             if (string_is_empty(root_path))
+                root_path = strdup("mc0:/RETROARCH/");
+             if (false)"""
+          assert target in txt, "Cible root_path introuvable"
+          open(p, "w").write(txt.replace(target, patch, 1))
+          print("SUCCES : platform_ps2.c patche")
           '
 
       - name: Telecharger le coeur FBAlpha 2012 CPS2
