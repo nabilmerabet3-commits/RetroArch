@@ -22,11 +22,10 @@ jobs:
           import re
           p = "frontend/drivers/platform_ps2.c"
           txt = open(p).read()
-          m = re.search(r"frontend_ps2_get_env\s*\([^)]*\)\s*\{", txt)
-          assert m, "Fonction frontend_ps2_get_env non trouvee"
-          patch = """
+          m = re.search(r"struct rarch_main_wrap \*params\s*=\s*\(struct rarch_main_wrap\*\)params_data;", txt)
+          assert m, "Ligne params non trouvee"
+          patch = """struct rarch_main_wrap *params = (struct rarch_main_wrap*)params_data;
              static char auto_rom[256] = "cdrom0:\\\\CPS2\\\\ROMS\\\\csclub.zip;1";
-             static char *auto_argv[2];
              if (*argc <= 1 || !argv[1] || !argv[1][0])
              {
                 FILE *fp = fopen("cdrom0:\\\\CPS2\\\\ROM.TXT;1", "r");
@@ -36,14 +35,11 @@ jobs:
                       auto_rom[strcspn(auto_rom, "\\r\\n")] = 0;
                    fclose(fp);
                 }
-                auto_argv[0] = (*argc > 0 && argv[0]) ? argv[0] : "cdrom0:\\\\BOOT.01;1";
-                auto_argv[1] = auto_rom;
-                argv = auto_argv;
-                *argc = 2;
+                params->content_path = auto_rom;
+                params->touched      = true;
              }
           """
-          pos = m.end()
-          open(p, "w").write(txt[:pos] + patch + txt[pos:])
+          open(p, "w").write(txt[:m.start()] + patch + txt[m.end():])
           '
 
       - name: Telecharger le coeur FBAlpha 2012 CPS2
