@@ -43,7 +43,6 @@ jobs:
                 {
                    struct rarch_main_wrap *wrap = (struct rarch_main_wrap*)params_data;
                    wrap->content_path = auto_rom;
-                   wrap->no_content   = false;
                 }
              }
           """
