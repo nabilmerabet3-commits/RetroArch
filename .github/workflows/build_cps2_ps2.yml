@@ -19,13 +19,15 @@ jobs:
         run: |
           curl -sL https://raw.githubusercontent.com/libretro/RetroArch/master/frontend/drivers/platform_ps2.c -o frontend/drivers/platform_ps2.c
           python3 -c '
+          import re
           p = "frontend/drivers/platform_ps2.c"
           txt = open(p).read()
-          target = "g_defaults.dirs[DEFAULT_DIR_CORE]"
-          idx = txt.find(target)
-          assert idx != -1, "DEFAULT_DIR_CORE introuvable"
-          line_start = txt.rfind("\n", 0, idx) + 1
-          patch = """   if (*argc <= 1 || !argv || !argv[1] || !argv[1][0])
+          m = re.search(r"frontend_ps2_get_env\s*\([^)]*\)\s*\{", txt)
+          assert m, "frontend_ps2_get_env introuvable"
+          end_fn = txt.find("\n}", m.end())
+          assert end_fn != -1, "Fin de frontend_ps2_get_env introuvable"
+          patch = """
+             if (*argc <= 1 || !argv || !argv[1] || !argv[1][0])
              {
                 static char auto_rom[256] = "cdfs:/CPS2/ROMS/csclub.zip";
                 FILE *fp = fopen("cdrom0:\\\\CPS2\\\\ROM.TXT;1", "r");
@@ -41,12 +43,12 @@ jobs:
                 {
                    struct rarch_main_wrap *wrap = (struct rarch_main_wrap*)params_data;
                    wrap->content_path = auto_rom;
-                   wrap->touched      = true;
+                   wrap->no_content   = false;
                 }
              }
           """
-          open(p, "w").write(txt[:line_start] + patch + txt[line_start:])
-          print("SUCCES : platform_ps2.c patche juste avant DEFAULT_DIR_CORE")
+          open(p, "w").write(txt[:end_fn] + patch + txt[end_fn:])
+          print("SUCCES : frontend_ps2_get_env patche proprement")
           '
 
       - name: Telecharger le coeur FBAlpha 2012 CPS2
