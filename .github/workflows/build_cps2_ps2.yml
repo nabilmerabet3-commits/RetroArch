@@ -15,18 +15,18 @@ jobs:
       - name: Cloner mon depot RetroArch
         uses: actions/checkout@v4
 
-      - name: Restaurer platform_ps2.c et patcher le lancement direct
+      - name: Patcher retroarch.c et activer ZIP sur PS2
         run: |
           curl -sL https://raw.githubusercontent.com/libretro/RetroArch/master/frontend/drivers/platform_ps2.c -o frontend/drivers/platform_ps2.c
           python3 -c '
           import re
           p = "retroarch.c"
           txt = open(p).read()
-          m = re.search(r"bool\s+retroarch_main_init\s*\(\s*int\s+argc\s*,\s*char\s*\*argv\[\]\s*\)\s*\{", txt)
+          m = re.search(r"bool\s+retroarch_main_init\s*\([^)]*\)\s*\{", txt)
           assert m, "retroarch_main_init introuvable"
           patch = """
              static char auto_rom[256] = "cdfs:/CPS2/ROMS/csclub.zip";
-             static char *auto_argv[4];
+             static char *auto_argv[2];
              if (argc <= 1 || !argv || !argv[1] || !argv[1][0])
              {
                 FILE *fp = fopen("cdrom0:\\\\CPS2\\\\ROM.TXT;1", "r");
@@ -39,15 +39,13 @@ jobs:
                    fclose(fp);
                 }
                 auto_argv[0] = "mc0:/RETROARCH/BOOT.ELF";
-                auto_argv[1] = "-L";
-                auto_argv[2] = "libretro_ps2.a";
-                auto_argv[3] = auto_rom;
+                auto_argv[1] = auto_rom;
                 argv = auto_argv;
-                argc = 4;
+                argc = 2;
              }
           """
           open(p, "w").write(txt[:m.end()] + patch + txt[m.end():])
-          print("SUCCES : retroarch_main_init patche avec -L")
+          print("SUCCES : retroarch_main_init patche")
           '
 
       - name: Telecharger le coeur FBAlpha 2012 CPS2
@@ -67,8 +65,8 @@ jobs:
             CXXFLAGS="-O2 -G0 -D_EE -DLSB_FIRST -D__LIBRETRO__ -fno-exceptions -fno-rtti -fpermissive" \
             STATIC_LINKING=1
           cp cps2_core/fbalpha2012_cps2_libretro.so libretro_ps2.a
-          make -f Makefile.ps2 clean
-          make -f Makefile.ps2
+          make -f Makefile.ps2 HAVE_ZLIB=1 clean
+          make -f Makefile.ps2 HAVE_ZLIB=1
 
       - name: Recuperer le fichier ELF
         uses: actions/upload-artifact@v4
