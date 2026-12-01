@@ -12,16 +12,21 @@ jobs:
       - name: Outils
         run: apk add --no-cache make git python3
 
-      - uses: actions/checkout@v4
+      - name: Cloner RetroArch propre (upstream)
+        uses: actions/checkout@v4
+        with:
+          repository: libretro/RetroArch
+          path: ra
 
       - name: Patcher retroarch_main_init
         run: |
           cat > /tmp/patch.py <<'EOF'
           import re
-          p = "retroarch.c"
+          p = "ra/retroarch.c"
           txt = open(p).read()
           m = re.search(r"bool\s+retroarch_main_init\s*\([^)]*\)\s*\{", txt)
           assert m, "retroarch_main_init introuvable"
+          print("Signature trouvee:", m.group(0))
           patch = r'''
              static char auto_rom[256] = "mass:/CPS2/ROMS/csclub.zip";
              static char *auto_argv[3];
@@ -42,30 +47,9 @@ jobs:
              }
           '''
           open(p, "w").write(txt[:m.end()] + patch + txt[m.end():])
+          print("SUCCES: patch applique")
           EOF
           python3 /tmp/patch.py
-
-      - name: Corriger l'ordre des champs de platform_ps2.c
-        run: |
-          cat > /tmp/fixps2.py <<'EOF'
-          import re
-          p = "frontend/drivers/platform_ps2.c"
-          t = open(p).read()
-          m = re.search(r"frontend_ctx_driver_t\s+frontend_ctx_ps2\s*=\s*\{(.*?)\n\};", t, re.S)
-          assert m, "initialisation frontend_ctx_ps2 introuvable"
-          out = []
-          for line in m.group(1).split("\n"):
-              mm = re.match(r"^(\s*)(.+?),\s*/\*\s*([A-Za-z_0-9]+)\s*\*/\s*$", line)
-              if mm:
-                  out.append("%s.%s = %s," % (mm.group(1), mm.group(3), mm.group(2)))
-              else:
-                  out.append(line)
-          new = t[:m.start(1)] + "\n".join(out) + t[m.end(1):]
-          open(p, "w").write(new)
-          print("=== initialisation convertie ===")
-          print("\n".join(out))
-          EOF
-          python3 /tmp/fixps2.py
 
       - name: Cloner le coeur CPS2
         uses: actions/checkout@v4
@@ -99,12 +83,13 @@ jobs:
           echo "===== ERREURS ====="
           grep -n "error:" /tmp/build.log | head -40
           LIB=$(find cps2_core -maxdepth 1 -name '*_libretro*' | head -1)
-          test -n "$LIB" || { echo "ERREUR: aucune sortie, voir la liste ci-dessus"; exit 1; }
+          test -n "$LIB" || { echo "ERREUR: aucune sortie"; exit 1; }
           echo "Sortie: $LIB"
           mips64r5900el-ps2-elf-ar t "$LIB" | head -5
-          cp "$LIB" libretro_ps2.a
+          cp "$LIB" ra/libretro_ps2.a
 
       - name: Compiler RetroArch PS2
+        working-directory: ra
         run: |
           make -f Makefile.ps2 clean
           make -f Makefile.ps2 2>&1 | tee /tmp/ra.log || true
@@ -115,4 +100,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: CPS2-RetroArch-PS2
-          path: "*.elf"
+          path: ra/*.elf
