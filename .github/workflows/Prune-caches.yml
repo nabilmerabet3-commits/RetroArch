@@ -9,67 +9,66 @@ jobs:
     container:
       image: ps2dev/ps2dev:latest
     steps:
-      - name: Installer make et curl
-        run: apk add --no-cache make curl python3
+      - name: Outils
+        run: apk add --no-cache make git python3
 
-      - name: Cloner mon depot RetroArch
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Patcher retroarch.c et activer ZIP sur PS2
+      - name: Verifier la signature avant de patcher
         run: |
-          curl -sL https://raw.githubusercontent.com/libretro/RetroArch/master/frontend/drivers/platform_ps2.c -o frontend/drivers/platform_ps2.c
-          python3 -c '
+          grep -n "retroarch_main_init" retroarch.c | head
+          grep -n "argv" frontend/drivers/platform_ps2.c | head -20
+
+      - name: Patcher retroarch_main_init
+        run: |
+          cat > /tmp/patch.py <<'EOF'
           import re
           p = "retroarch.c"
           txt = open(p).read()
           m = re.search(r"bool\s+retroarch_main_init\s*\([^)]*\)\s*\{", txt)
           assert m, "retroarch_main_init introuvable"
-          patch = """
-             static char auto_rom[256] = "cdfs:/CPS2/ROMS/csclub.zip";
-             static char *auto_argv[2];
+          patch = r'''
+             static char auto_rom[256] = "mass:/CPS2/ROMS/csclub.zip";
+             static char *auto_argv[3];
              if (argc <= 1 || !argv || !argv[1] || !argv[1][0])
              {
-                FILE *fp = fopen("cdrom0:\\\\CPS2\\\\ROM.TXT;1", "r");
-                if (!fp)
-                   fp = fopen("cdfs:/CPS2/ROM.TXT", "r");
+                FILE *fp = fopen("mass:/CPS2/ROM.TXT", "r");
                 if (fp)
                 {
                    if (fgets(auto_rom, sizeof(auto_rom), fp))
-                      auto_rom[strcspn(auto_rom, "\\r\\n")] = 0;
+                      auto_rom[strcspn(auto_rom, "\r\n")] = 0;
                    fclose(fp);
                 }
-                auto_argv[0] = "mc0:/RETROARCH/BOOT.ELF";
+                auto_argv[0] = "mass:/RETROARCH/BOOT.ELF";
                 auto_argv[1] = auto_rom;
+                auto_argv[2] = NULL;
                 argv = auto_argv;
                 argc = 2;
              }
-          """
+          '''
           open(p, "w").write(txt[:m.end()] + patch + txt[m.end():])
-          print("SUCCES : retroarch_main_init patche")
-          '
+          EOF
+          python3 /tmp/patch.py
 
-      - name: Telecharger le coeur FBAlpha 2012 CPS2
+      - name: Cloner le coeur CPS2
         uses: actions/checkout@v4
         with:
           repository: libretro/fbalpha2012_cps2
           path: cps2_core
 
-      - name: Compiler le coeur et RetroArch PS2 (.elf)
+      - name: Compiler le coeur (platform=ps2)
         run: |
-          make -C cps2_core -f makefile.libretro \
-            platform=unix \
-            CC="mips64r5900el-ps2-elf-gcc" \
-            CXX="mips64r5900el-ps2-elf-g++" \
-            AR="mips64r5900el-ps2-elf-ar" \
-            CFLAGS="-O2 -G0 -D_EE -DLSB_FIRST -D__LIBRETRO__ -fpermissive -Wno-incompatible-pointer-types -Wno-int-conversion -Wno-implicit-function-declaration" \
-            CXXFLAGS="-O2 -G0 -D_EE -DLSB_FIRST -D__LIBRETRO__ -fno-exceptions -fno-rtti -fpermissive" \
-            STATIC_LINKING=1
-          cp cps2_core/fbalpha2012_cps2_libretro.so libretro_ps2.a
-          make -f Makefile.ps2 HAVE_ZLIB=1 clean
-          make -f Makefile.ps2 HAVE_ZLIB=1
+          make -C cps2_core -f makefile.libretro platform=ps2 -j2
+          LIB=$(find cps2_core -name '*_libretro_ps2.a' | head -1)
+          test -n "$LIB" || { echo "ERREUR: pas de .a, le makefile n'a probablement pas de bloc platform=ps2"; exit 1; }
+          cp "$LIB" libretro_ps2.a
 
-      - name: Recuperer le fichier ELF
-        uses: actions/upload-artifact@v4
+      - name: Compiler RetroArch PS2
+        run: |
+          make -f Makefile.ps2 clean
+          make -f Makefile.ps2
+
+      - uses: actions/upload-artifact@v4
         with:
           name: CPS2-RetroArch-PS2
           path: "*.elf"
