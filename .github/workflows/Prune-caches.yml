@@ -58,16 +58,26 @@ jobs:
 
       - name: Compiler le coeur (cross-compilation PS2, statique)
         env:
-          CFLAGS: -O2 -G0 -DPS2 -DLSB_FIRST -fno-PIC
-          CXXFLAGS: -O2 -G0 -DPS2 -DLSB_FIRST -fno-PIC -fno-exceptions -fno-rtti -fpermissive
+          CFLAGS: >-
+            -O2 -G0 -DPS2 -DLSB_FIRST -fno-PIC -fpermissive
+            -Wno-error=incompatible-pointer-types
+            -Wno-error=int-conversion
+            -Wno-error=implicit-function-declaration
+            -Wno-error=implicit-int
+            -Wno-error=return-mismatch
+            -Wno-error=declaration-missing-parameter-type
+          CXXFLAGS: >-
+            -O2 -G0 -DPS2 -DLSB_FIRST -fno-PIC -fno-exceptions -fno-rtti -fpermissive
         run: |
-          make -C cps2_core -f makefile.libretro -j2 \
+          make -k -C cps2_core -f makefile.libretro -j2 \
             platform=unix STATIC_LINKING=1 fpic=-fno-PIC \
             CC=mips64r5900el-ps2-elf-gcc \
             CXX=mips64r5900el-ps2-elf-g++ \
-            AR=mips64r5900el-ps2-elf-ar
+            AR=mips64r5900el-ps2-elf-ar 2>&1 | tee /tmp/build.log || true
+          echo "===== ERREURS ====="
+          grep -n "error:" /tmp/build.log | head -40
           LIB=$(find cps2_core -maxdepth 1 -name '*_libretro*' | head -1)
-          test -n "$LIB" || { echo "ERREUR: aucune sortie"; exit 1; }
+          test -n "$LIB" || { echo "ERREUR: aucune sortie, voir la liste ci-dessus"; exit 1; }
           echo "Sortie: $LIB"
           mips64r5900el-ps2-elf-ar t "$LIB" | head -5
           cp "$LIB" libretro_ps2.a
