@@ -10,7 +10,7 @@ jobs:
       image: ps2dev/ps2dev:latest
     steps:
       - name: Outils
-        run: apk add --no-cache make git python3
+        run: apk add --no-cache make git curl python3
 
       - name: Cloner RetroArch propre (upstream)
         uses: actions/checkout@v4
@@ -18,44 +18,45 @@ jobs:
           repository: libretro/RetroArch
           path: ra
 
-      - name: Patcher retroarch_main_init
+      - name: Patcher platform_ps2.c pour lancement direct depuis ISO
         run: |
           cat > /tmp/patch.py <<'EOF'
-          import re
-          p = "ra/retroarch.c"
+          p = "ra/frontend/drivers/platform_ps2.c"
           txt = open(p).read()
-          m = re.search(r"bool\s+retroarch_main_init\s*\([^)]*\)\s*\{", txt)
-          assert m, "retroarch_main_init introuvable"
-          print("Signature trouvee:", m.group(0))
+          idx_fn = txt.find("frontend_ps2_get_env")
+          assert idx_fn != -1, "frontend_ps2_get_env introuvable"
+          idx_end = txt.find("\n}", idx_fn)
+          assert idx_end != -1, "Fin de frontend_ps2_get_env introuvable"
           patch = r'''
-             static char auto_rom[256] = "mass:/CPS2/ROMS/csclub.zip";
-             static char *auto_argv[3];
-             if (argc <= 1 || !argv || !argv[1] || !argv[1][0])
+             if (params_data)
              {
-                FILE *fp = fopen("mass:/CPS2/ROM.TXT", "r");
-                if (fp)
+                struct rarch_main_wrap *wrap = (struct rarch_main_wrap*)params_data;
+                if (!wrap->content_path || !wrap->content_path[0])
                 {
-                   if (fgets(auto_rom, sizeof(auto_rom), fp))
-                      auto_rom[strcspn(auto_rom, "\r\n")] = 0;
-                   fclose(fp);
+                   static char auto_rom[256] = "cdfs:/CPS2/ROMS/csclub.zip";
+                   FILE *fp = fopen("cdrom0:\\CPS2\\ROM.TXT;1", "r");
+                   if (!fp)
+                      fp = fopen("cdfs:/CPS2/ROM.TXT", "r");
+                   if (fp)
+                   {
+                      if (fgets(auto_rom, sizeof(auto_rom), fp))
+                         auto_rom[strcspn(auto_rom, "\r\n")] = 0;
+                      fclose(fp);
+                   }
+                   wrap->content_path  = auto_rom;
+                   wrap->libretro_path = "cdfs:/CPS2/fbalpha2012_cps2_libretro_ps2.elf";
                 }
-                auto_argv[0] = "mass:/RETROARCH/BOOT.ELF";
-                auto_argv[1] = auto_rom;
-                auto_argv[2] = NULL;
-                argv = auto_argv;
-                argc = 2;
              }
           '''
-          open(p, "w").write(txt[:m.end()] + patch + txt[m.end():])
-          print("SUCCES: patch applique")
+          open(p, "w").write(txt[:idx_end] + patch + txt[idx_end:])
+          print("SUCCES: platform_ps2.c patche")
           EOF
           python3 /tmp/patch.py
 
-      - name: Cloner le coeur CPS2
-        uses: actions/checkout@v4
-        with:
-          repository: libretro/fbalpha2012_cps2
-          path: cps2_core
+      - name: Cloner le coeur CPS2 et son fichier .info
+        run: |
+          git clone --depth 1 https://github.com/libretro/fbalpha2012_cps2.git cps2_core
+          curl -sL https://raw.githubusercontent.com/libretro/libretro-super/master/dist/info/fbalpha2012_cps2_libretro.info -o fbalpha2012_cps2_libretro.info
 
       - name: Verifier la toolchain PS2
         run: |
@@ -91,13 +92,16 @@ jobs:
       - name: Compiler RetroArch PS2
         working-directory: ra
         run: |
-          make -f Makefile.ps2 clean
-          make -f Makefile.ps2 2>&1 | tee /tmp/ra.log || true
+          make -f Makefile.ps2 HAVE_ZLIB=1 clean
+          make -f Makefile.ps2 HAVE_ZLIB=1 2>&1 | tee /tmp/ra.log || true
           echo "===== ERREURS RETROARCH ====="
           grep -n "error:" /tmp/ra.log | head -30
           ls *.elf
 
-      - uses: actions/upload-artifact@v4
+      - name: Recuperer le fichier ELF et .info
+        uses: actions/upload-artifact@v4
         with:
           name: CPS2-RetroArch-PS2
-          path: ra/*.elf
+          path: |
+            ra/*.elf
+            *.info
