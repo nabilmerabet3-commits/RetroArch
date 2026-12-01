@@ -45,6 +45,28 @@ jobs:
           EOF
           python3 /tmp/patch.py
 
+      - name: Corriger l'ordre des champs de platform_ps2.c
+        run: |
+          cat > /tmp/fixps2.py <<'EOF'
+          import re
+          p = "frontend/drivers/platform_ps2.c"
+          t = open(p).read()
+          m = re.search(r"frontend_ctx_driver_t\s+frontend_ctx_ps2\s*=\s*\{(.*?)\n\};", t, re.S)
+          assert m, "initialisation frontend_ctx_ps2 introuvable"
+          out = []
+          for line in m.group(1).split("\n"):
+              mm = re.match(r"^(\s*)(.+?),\s*/\*\s*([A-Za-z_0-9]+)\s*\*/\s*$", line)
+              if mm:
+                  out.append("%s.%s = %s," % (mm.group(1), mm.group(3), mm.group(2)))
+              else:
+                  out.append(line)
+          new = t[:m.start(1)] + "\n".join(out) + t[m.end(1):]
+          open(p, "w").write(new)
+          print("=== initialisation convertie ===")
+          print("\n".join(out))
+          EOF
+          python3 /tmp/fixps2.py
+
       - name: Cloner le coeur CPS2
         uses: actions/checkout@v4
         with:
@@ -82,17 +104,13 @@ jobs:
           mips64r5900el-ps2-elf-ar t "$LIB" | head -5
           cp "$LIB" libretro_ps2.a
 
-      - name: Diagnostic structure PS2
-        run: |
-          echo "=== struct dans frontend_driver.h ==="
-          sed -n '/typedef struct frontend_ctx_driver/,/} frontend_ctx_driver_t;/p' frontend/frontend_driver.h
-          echo "=== initialisation dans platform_ps2.c ==="
-          sed -n '/frontend_ctx_driver_t frontend_ctx_ps2/,/};/p' frontend/drivers/platform_ps2.c
-
       - name: Compiler RetroArch PS2
         run: |
           make -f Makefile.ps2 clean
-          make -f Makefile.ps2
+          make -f Makefile.ps2 2>&1 | tee /tmp/ra.log || true
+          echo "===== ERREURS RETROARCH ====="
+          grep -n "error:" /tmp/ra.log | head -30
+          ls *.elf
 
       - uses: actions/upload-artifact@v4
         with:
