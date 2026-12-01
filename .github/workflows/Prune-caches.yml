@@ -82,6 +82,13 @@ jobs:
           mips64r5900el-ps2-elf-ar t "$LIB" | head -5
           cp "$LIB" libretro_ps2.a
 
+      - name: Diagnostic structure PS2
+        run: |
+          echo "=== struct dans frontend_driver.h ==="
+          sed -n '/typedef struct frontend_ctx_driver/,/} frontend_ctx_driver_t;/p' frontend/frontend_driver.h
+          echo "=== initialisation dans platform_ps2.c ==="
+          sed -n '/frontend_ctx_driver_t frontend_ctx_ps2/,/};/p' frontend/drivers/platform_ps2.c
+
       - name: Compiler RetroArch PS2
         run: |
           make -f Makefile.ps2 clean
