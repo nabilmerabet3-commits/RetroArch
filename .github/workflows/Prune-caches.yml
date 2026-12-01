@@ -14,11 +14,6 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - name: Verifier la signature avant de patcher
-        run: |
-          grep -n "retroarch_main_init" retroarch.c | head
-          grep -n "argv" frontend/drivers/platform_ps2.c | head -20
-
       - name: Patcher retroarch_main_init
         run: |
           cat > /tmp/patch.py <<'EOF'
@@ -56,11 +51,25 @@ jobs:
           repository: libretro/fbalpha2012_cps2
           path: cps2_core
 
-      - name: Compiler le coeur (platform=ps2)
+      - name: Verifier la toolchain PS2
         run: |
-          make -C cps2_core -f makefile.libretro platform=ps2 -j2
-          LIB=$(find cps2_core -name '*_libretro_ps2.a' | head -1)
-          test -n "$LIB" || { echo "ERREUR: pas de .a, le makefile n'a probablement pas de bloc platform=ps2"; exit 1; }
+          which mips64r5900el-ps2-elf-gcc
+          mips64r5900el-ps2-elf-gcc --version | head -1
+
+      - name: Compiler le coeur (cross-compilation PS2, statique)
+        env:
+          CFLAGS: -O2 -G0 -DPS2 -DLSB_FIRST -fno-PIC
+          CXXFLAGS: -O2 -G0 -DPS2 -DLSB_FIRST -fno-PIC -fno-exceptions -fno-rtti -fpermissive
+        run: |
+          make -C cps2_core -f makefile.libretro -j2 \
+            platform=unix STATIC_LINKING=1 fpic=-fno-PIC \
+            CC=mips64r5900el-ps2-elf-gcc \
+            CXX=mips64r5900el-ps2-elf-g++ \
+            AR=mips64r5900el-ps2-elf-ar
+          LIB=$(find cps2_core -maxdepth 1 -name '*_libretro*' | head -1)
+          test -n "$LIB" || { echo "ERREUR: aucune sortie"; exit 1; }
+          echo "Sortie: $LIB"
+          mips64r5900el-ps2-elf-ar t "$LIB" | head -5
           cp "$LIB" libretro_ps2.a
 
       - name: Compiler RetroArch PS2
