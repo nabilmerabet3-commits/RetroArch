@@ -12,44 +12,39 @@ jobs:
       - name: Outils
         run: apk add --no-cache make git curl python3
 
-      - name: Cloner RetroArch propre (upstream)
+      - name: Cloner RetroArch propre
         uses: actions/checkout@v4
         with:
           repository: libretro/RetroArch
           path: ra
 
-      - name: Patcher platform_ps2.c pour lancement direct depuis ISO
+      - name: Patcher retroarch.c juste avant content_init
         run: |
           cat > /tmp/patch.py <<'EOF'
-          p = "ra/frontend/drivers/platform_ps2.c"
+          p = "ra/retroarch.c"
           txt = open(p).read()
-          idx_fn = txt.find("frontend_ps2_get_env")
-          assert idx_fn != -1, "frontend_ps2_get_env introuvable"
-          idx_end = txt.find("\n}", idx_fn)
-          assert idx_end != -1, "Fin de frontend_ps2_get_env introuvable"
+          target = "content_init("
+          idx = txt.find(target)
+          assert idx != -1, "content_init introuvable"
+          line_start = txt.rfind("\n", 0, idx) + 1
           patch = r'''
-             if (params_data)
+             if (string_is_empty(path_get(RARCH_PATH_CONTENT)))
              {
-                struct rarch_main_wrap *wrap = (struct rarch_main_wrap*)params_data;
-                if (!wrap->content_path || !wrap->content_path[0])
+                static char auto_rom[256] = "cdfs:/CPS2/ROMS/csclub.zip";
+                FILE *fp = fopen("cdrom0:\\CPS2\\ROM.TXT;1", "r");
+                if (!fp)
+                   fp = fopen("cdfs:/CPS2/ROM.TXT", "r");
+                if (fp)
                 {
-                   static char auto_rom[256] = "cdfs:/CPS2/ROMS/csclub.zip";
-                   FILE *fp = fopen("cdrom0:\\CPS2\\ROM.TXT;1", "r");
-                   if (!fp)
-                      fp = fopen("cdfs:/CPS2/ROM.TXT", "r");
-                   if (fp)
-                   {
-                      if (fgets(auto_rom, sizeof(auto_rom), fp))
-                         auto_rom[strcspn(auto_rom, "\r\n")] = 0;
-                      fclose(fp);
-                   }
-                   wrap->content_path  = auto_rom;
-                   wrap->libretro_path = "cdfs:/CPS2/fbalpha2012_cps2_libretro_ps2.elf";
+                   if (fgets(auto_rom, sizeof(auto_rom), fp))
+                      auto_rom[strcspn(auto_rom, "\r\n")] = 0;
+                   fclose(fp);
                 }
+                path_set(RARCH_PATH_CONTENT, auto_rom);
              }
           '''
-          open(p, "w").write(txt[:idx_end] + patch + txt[idx_end:])
-          print("SUCCES: platform_ps2.c patche")
+          open(p, "w").write(txt[:line_start] + patch + txt[line_start:])
+          print("SUCCES: RARCH_PATH_CONTENT force juste avant content_init")
           EOF
           python3 /tmp/patch.py
 
@@ -58,12 +53,7 @@ jobs:
           git clone --depth 1 https://github.com/libretro/fbalpha2012_cps2.git cps2_core
           curl -sL https://raw.githubusercontent.com/libretro/libretro-super/master/dist/info/fbalpha2012_cps2_libretro.info -o fbalpha2012_cps2_libretro.info
 
-      - name: Verifier la toolchain PS2
-        run: |
-          which mips64r5900el-ps2-elf-gcc
-          mips64r5900el-ps2-elf-gcc --version | head -1
-
-      - name: Compiler le coeur (cross-compilation PS2, statique)
+      - name: Compiler le coeur (statique PS2)
         env:
           CFLAGS: >-
             -O2 -G0 -DPS2 -DLSB_FIRST -fno-PIC -fpermissive
@@ -80,23 +70,15 @@ jobs:
             platform=unix STATIC_LINKING=1 fpic=-fno-PIC \
             CC=mips64r5900el-ps2-elf-gcc \
             CXX=mips64r5900el-ps2-elf-g++ \
-            AR=mips64r5900el-ps2-elf-ar 2>&1 | tee /tmp/build.log || true
-          echo "===== ERREURS ====="
-          grep -n "error:" /tmp/build.log | head -40
+            AR=mips64r5900el-ps2-elf-ar
           LIB=$(find cps2_core -maxdepth 1 -name '*_libretro*' | head -1)
-          test -n "$LIB" || { echo "ERREUR: aucune sortie"; exit 1; }
-          echo "Sortie: $LIB"
-          mips64r5900el-ps2-elf-ar t "$LIB" | head -5
           cp "$LIB" ra/libretro_ps2.a
 
       - name: Compiler RetroArch PS2
         working-directory: ra
         run: |
           make -f Makefile.ps2 HAVE_ZLIB=1 clean
-          make -f Makefile.ps2 HAVE_ZLIB=1 2>&1 | tee /tmp/ra.log || true
-          echo "===== ERREURS RETROARCH ====="
-          grep -n "error:" /tmp/ra.log | head -30
-          ls *.elf
+          make -f Makefile.ps2 HAVE_ZLIB=1
 
       - name: Recuperer le fichier ELF et .info
         uses: actions/upload-artifact@v4
