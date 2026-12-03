@@ -1,49 +1,91 @@
-# Download translations from Crowdin and push to GitHub
-
-name: Crowdin Daily Workflow
+name: Build RetroArch PS2 CPS2
 
 on:
-  schedule:
-    - cron: '0 0 * * *'  # every day at midnight
-
-permissions:
-  contents: read
+  workflow_dispatch:
 
 jobs:
-  sync:
-    permissions:
-      contents: write  # for Git to git push
+  build-cps2-ps2:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    container:
+      image: ps2dev/ps2dev:latest
     steps:
-      - name: Setup Java JDK
-        uses: actions/setup-java@v4
-        with:
-          java-version: 18
-          distribution: zulu
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.10'
-      - name: Checkout
-        uses: actions/checkout@v5
+      - name: Outils
+        run: apk add --no-cache make git curl python3
 
-      - name: Link with lld
-        run: sh .github/workflows/scripts/use-lld.sh
-      - name: Crowdin Sync
-        shell: bash
-        env:
-          CROWDIN_API_KEY: ${{ secrets.CROWDIN_API_KEY }}
+      - name: Cloner RetroArch propre
+        uses: actions/checkout@v4
+        with:
+          repository: libretro/RetroArch
+          path: ra
+
+      - name: Patcher frontend_ps2_get_env (chemin cdrom0 + libretro_path)
         run: |
-          cd intl
-          python3 -m pip install requests PyYAML
-          python3 crowdin_sync.py "$CROWDIN_API_KEY"
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-          git add .
-          if git diff --cached --quiet; then
-            echo "No translation changes to commit."
-          else
-            git commit -m "Fetch translations from Crowdin"
-            git push
-          fi
+          cat > /tmp/patch.py <<'EOF'
+          p = "ra/frontend/drivers/platform_ps2.c"
+          txt = open(p).read()
+          idx_fn = txt.find("frontend_ps2_get_env")
+          assert idx_fn != -1, "frontend_ps2_get_env introuvable"
+          idx_end = txt.find("\n}", idx_fn)
+          assert idx_end != -1, "Fin de frontend_ps2_get_env introuvable"
+          patch = r'''
+             if (params_data)
+             {
+                struct rarch_main_wrap *wrap = (struct rarch_main_wrap*)params_data;
+                if (!wrap->content_path || !wrap->content_path[0])
+                {
+                   static char auto_rom[256] = "cdrom0:\\CPS2\\ROMS\\csclub.zip;1";
+                   FILE *fp = fopen("cdrom0:\\CPS2\\ROM.TXT;1", "r");
+                   if (fp)
+                   {
+                      if (fgets(auto_rom, sizeof(auto_rom), fp))
+                         auto_rom[strcspn(auto_rom, "\r\n")] = 0;
+                      fclose(fp);
+                   }
+                   wrap->content_path  = auto_rom;
+                   wrap->libretro_path = "cdrom0:\\BOOT.01;1";
+                }
+             }
+          '''
+          open(p, "w").write(txt[:idx_end] + patch + txt[idx_end:])
+          print("SUCCES: platform_ps2.c patche avec cdrom0 et libretro_path")
+          EOF
+          python3 /tmp/patch.py
+
+      - name: Cloner le coeur CPS2
+        uses: actions/checkout@v4
+        with:
+          repository: libretro/fbalpha2012_cps2
+          path: cps2_core
+
+      - name: Compiler le coeur (statique PS2)
+        env:
+          CFLAGS: >-
+            -O2 -G0 -DPS2 -DLSB_FIRST -fno-PIC -fpermissive
+            -Wno-error=incompatible-pointer-types
+            -Wno-error=int-conversion
+            -Wno-error=implicit-function-declaration
+            -Wno-error=implicit-int
+            -Wno-error=return-mismatch
+            -Wno-error=declaration-missing-parameter-type
+          CXXFLAGS: >-
+            -O2 -G0 -DPS2 -DLSB_FIRST -fno-PIC -fno-exceptions -fno-rtti -fpermissive
+        run: |
+          make -k -C cps2_core -f makefile.libretro -j2 \
+            platform=unix STATIC_LINKING=1 fpic=-fno-PIC \
+            CC=mips64r5900el-ps2-elf-gcc \
+            CXX=mips64r5900el-ps2-elf-g++ \
+            AR=mips64r5900el-ps2-elf-ar
+          LIB=$(find cps2_core -maxdepth 1 -name '*_libretro*' | head -1)
+          cp "$LIB" ra/libretro_ps2.a
+
+      - name: Compiler RetroArch PS2
+        working-directory: ra
+        run: |
+          make -f Makefile.ps2 HAVE_ZLIB=1 clean
+          make -f Makefile.ps2 HAVE_ZLIB=1
+
+      - name: Recuperer le fichier ELF
+        uses: actions/upload-artifact@v4
+        with:
+          name: CPS2-RetroArch-PS2
+          path: ra/*.elf
