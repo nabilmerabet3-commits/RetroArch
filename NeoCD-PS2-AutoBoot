@@ -1,0 +1,47 @@
+name: Build NeoCD PS2 Custom
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-neocd-ps2:
+    runs-on: ubuntu-latest
+    container:
+      image: ps2dev/ps2dev:latest
+    steps:
+      - name: Outils
+        run: apk add --no-cache make git python3 py3-pillow
+
+      - name: Recuperer ton depot (avec logo)
+        uses: actions/checkout@v4
+        with:
+          path: user_repo
+
+      - name: Cloner NeoCD-PS2
+        uses: actions/checkout@v4
+        with:
+          repository: obiot/NeoCD-PS2
+          path: neocd
+
+      - name: Lister les fichiers sources, images et Makefile
+        run: |
+          echo "=== FICHIERS NEOCD-PS2 ==="
+          find neocd -maxdepth 4 -type f
+          echo "=== MAKEFILE ==="
+          cat neocd/Makefile || true
+          echo "=== RECHERCHE ECRAN INSERT / LOGO ==="
+          grep -rn -C 10 -iE "insert|logo|splash|bmp|png|raw" neocd/ || true
+
+      - name: Compiler NeoCD-PS2
+        working-directory: neocd
+        run: |
+          make clean || true
+          make
+        continue-on-error: true
+
+      - name: Recuperer le fichier ELF
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: NeoCD-PS2-Build
+          path: neocd/**/*.elf
